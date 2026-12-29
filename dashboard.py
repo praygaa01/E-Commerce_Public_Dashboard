@@ -1,85 +1,73 @@
-import pandas as pd
-import numpy as np
+from pathlib import Path
+
 import matplotlib.pyplot as plt
+import pandas as pd
 import streamlit as st
-import seaborn as sns
 
-# Load datasets
-customers_dataset_df = pd.read_csv('customers_dataset.csv')
-sellers_dataset_df = pd.read_csv('sellers_dataset.csv')
-products_dataset_df = pd.read_csv('products_dataset.csv')
-order_items_dataset_df = pd.read_csv('order_items_dataset.csv')
+DATA_DIR = Path(__file__).resolve().parent
+PHOTO_BINS = [0, 1, 2, 3, 5, 20]
+PHOTO_LABELS = ["1", "2", "3", "4-5", "6+"]
 
-# Streamlit app setup
-st.header(' :sparkles: Dicoding Project :sparkles:')
-st.subheader('Sayfullah Baruna Prayoga')
-st.subheader('This chart shows that most of the product that been ordered multiple times have uploaded more than 5 photos')
+st.set_page_config(page_title="E-Commerce Public Dashboard", page_icon="🛒", layout="wide")
 
-# Preprocessing
-mean_value = products_dataset_df['product_photos_qty'].mean()
-products_dataset_df['product_photos_qty'].fillna(mean_value, inplace=True)
-products_dataset_df.product_category_name.fillna(value='Unknown', inplace=True)
-selected_columns_df = products_dataset_df[['product_id', 'product_category_name', 'product_photos_qty']]
-merged1_df = pd.merge(order_items_dataset_df[['product_id']], selected_columns_df, on='product_id', how='inner')
 
-# Data Analysis
-duplicated_products = merged1_df[merged1_df.duplicated(subset=['product_id'], keep=False)]
-product_photos_avg = duplicated_products.groupby('product_id')['product_photos_qty'].mean()
+@st.cache_data
+def load_data():
+    customers = pd.read_csv(DATA_DIR / "customers_dataset.csv")
+    products = pd.read_csv(DATA_DIR / "products_dataset.csv")
+    order_items = pd.read_csv(DATA_DIR / "order_items_dataset.csv")
 
-# Visualization with Streamlit
-st.sidebar.title("Customization (you can see the top 1 - top 50 product)")
-top_n = st.sidebar.slider("Select Top N Products", min_value=1, max_value=50, value=20)
+    # customer_id is new for every order; customer_unique_id identifies the person.
+    customers = customers.drop_duplicates("customer_unique_id")
 
-# Create Matplotlib figure and axis
-fig, ax = plt.subplots(figsize=(10, 6))
+    items_sold = order_items.groupby("product_id").size().rename("items_sold").reset_index()
+    products = products.merge(items_sold, on="product_id", how="inner")
+    products = products.dropna(subset=["product_photos_qty"])
+    products["photos"] = pd.cut(products["product_photos_qty"], PHOTO_BINS, labels=PHOTO_LABELS)
+    return customers, products, len(order_items)
 
-top_product_ids = product_photos_avg.nlargest(top_n).index
-top_avg_photos_qty = product_photos_avg.nlargest(top_n).values
-ax.bar(top_product_ids, top_avg_photos_qty, color='skyblue')
-ax.set_xlabel('Product ID')
-ax.set_ylabel('Average Product Photos Quantity')
-ax.set_title(f'Top {top_n} Product IDs: Avg. Photos Quantity')
-ax.tick_params(axis='x', rotation=90)
 
-# Pass the Matplotlib figure explicitly
-st.pyplot(fig)
+def bar_chart(labels, values, xlabel, ylabel, rotation=0, color="#2F6E9E", fmt="{:,.0f}"):
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    bars = ax.bar(labels, values, color=color)
+    if len(values) <= 15:
+        ax.bar_label(bars, labels=[fmt.format(v) for v in values], padding=3, fontsize=9)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.tick_params(axis="x", rotation=rotation)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
 
-st.subheader('This Chart shows which state has the most customers')
 
-# Customer Distribution by State
-total_customers_by_state = customers_dataset_df.groupby('customer_state')['customer_id'].count()
+customers, products, total_items = load_data()
 
-# Create Matplotlib figure and axis
-fig_state, ax_state = plt.subplots(figsize=(10, 6))
+st.title("🛒 E-Commerce Public Dashboard")
+st.caption("Dicoding project by Sayfullah Baruna Prayoga · Brazilian e-commerce data")
 
-ax_state.bar(total_customers_by_state.index, total_customers_by_state.values, color='skyblue')
-ax_state.set_xlabel('State')
-ax_state.set_ylabel('Total Customers')
-ax_state.set_title('Distribution of Customers by State')
-ax_state.tick_params(axis='x', rotation=45)
+c1, c2, c3 = st.columns(3)
+c1.metric("Unique customers", f"{len(customers):,}")
+c2.metric("Items sold", f"{total_items:,}")
+c3.metric("States", customers["customer_state"].nunique())
 
-# Pass the Matplotlib figure explicitly
-st.pyplot(fig_state)
+st.sidebar.header("Filters")
+top_n_states = st.sidebar.slider("Number of states", 1, customers["customer_state"].nunique(), 10)
+top_n_cities = st.sidebar.slider("Number of cities", 1, 50, 10)
 
-st.subheader('This Chart shows you which city has the most customers')
+st.subheader("Which states have the most customers?")
+states = customers["customer_state"].value_counts().head(top_n_states)
+bar_chart(states.index, states.values, "State", "Unique customers")
 
-# Top Cities
-st.sidebar.title("Customization (you can see the top 1 - top 50 city)")
-total_customers_by_city = customers_dataset_df.groupby('customer_city')['customer_id'].count()
-top_n_cities = st.sidebar.slider("Select Top N Cities", min_value=1, max_value=50, value=10)
-top_cities = total_customers_by_city.nlargest(top_n_cities)
+st.subheader("Which cities have the most customers?")
+cities = customers["customer_city"].value_counts().head(top_n_cities)
+bar_chart(cities.index.str.title(), cities.values, "City", "Unique customers", rotation=45, color="#D9795D")
 
-# Create Matplotlib figure and axis
-fig_cities, ax_cities = plt.subplots(figsize=(10, 6))
-
-ax_cities.bar(top_cities.index, top_cities.values, color='salmon')
-ax_cities.set_xlabel('City')
-ax_cities.set_ylabel('Total Customers')
-ax_cities.set_title(f'Top {top_n_cities} Cities with the Most Customers')
-ax_cities.tick_params(axis='x', rotation=90)
-
-# Pass the Matplotlib figure explicitly
-st.pyplot(fig_cities)
-
-# Additional Streamlit content
-st.write("Additional Streamlit content goes here.")
+st.subheader("Do products with more photos sell more?")
+photos = products.groupby("photos", observed=True)["items_sold"].mean()
+bar_chart(photos.index.astype(str), photos.values, "Photos in the listing", "Average items sold per product", fmt="{:.2f}")
+correlation = products["product_photos_qty"].corr(products["items_sold"], method="spearman")
+st.write(
+    f"Barely. The rank correlation between photo count and items sold is {correlation:.2f}, "
+    "so photo count alone says almost nothing about how well a product sells."
+)
